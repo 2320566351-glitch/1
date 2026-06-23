@@ -269,4 +269,105 @@ describe("gateway entitlement check", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  test("getEntitlements fail-closes without userId signing secret in strict mode", async () => {
+    vi.mocked(getCachedJson).mockResolvedValueOnce(null);
+
+    const originalSiteUrl = process.env.CONVEX_SITE_URL;
+    const originalSecret = process.env.CONVEX_SERVER_SHARED_SECRET;
+    const originalUserIdSigningSecret = process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET;
+    const originalUserIdSignatureMode = process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE;
+    const fetchMock = vi.fn();
+
+    process.env.CONVEX_SITE_URL = "https://example-deployment.convex.site";
+    process.env.CONVEX_SERVER_SHARED_SECRET = "test-secret";
+    delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET;
+    delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE;
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await checkEntitlement("test-user", "/api/market/v1/analyze-stock", {});
+
+      expect(result).not.toBeNull();
+      expect(result!.status).toBe(403);
+      expect(fetchMock).toHaveBeenCalledTimes(0);
+    } finally {
+      if (originalSiteUrl === undefined) {
+        delete process.env.CONVEX_SITE_URL;
+      } else {
+        process.env.CONVEX_SITE_URL = originalSiteUrl;
+      }
+      if (originalSecret === undefined) {
+        delete process.env.CONVEX_SERVER_SHARED_SECRET;
+      } else {
+        process.env.CONVEX_SERVER_SHARED_SECRET = originalSecret;
+      }
+      if (originalUserIdSigningSecret === undefined) {
+        delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET;
+      } else {
+        process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET = originalUserIdSigningSecret;
+      }
+      if (originalUserIdSignatureMode === undefined) {
+        delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE;
+      } else {
+        process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE = originalUserIdSignatureMode;
+      }
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("getEntitlements supports temporary soft-mode Convex fallback without userId signing secret", async () => {
+    vi.mocked(getCachedJson).mockResolvedValueOnce(null);
+
+    const originalSiteUrl = process.env.CONVEX_SITE_URL;
+    const originalSecret = process.env.CONVEX_SERVER_SHARED_SECRET;
+    const originalUserIdSigningSecret = process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET;
+    const originalUserIdSignatureMode = process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE;
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(makeEntitlements(1, "pro_monthly")), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    process.env.CONVEX_SITE_URL = "https://example-deployment.convex.site";
+    process.env.CONVEX_SERVER_SHARED_SECRET = "test-secret";
+    delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET;
+    process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE = "soft";
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await checkEntitlement("test-user", "/api/market/v1/analyze-stock", {});
+      expect(result).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      expect(init.headers).toMatchObject({
+        "x-convex-shared-secret": "test-secret",
+      });
+      expect(init.headers).not.toHaveProperty("x-convex-user-id-signature");
+    } finally {
+      if (originalSiteUrl === undefined) {
+        delete process.env.CONVEX_SITE_URL;
+      } else {
+        process.env.CONVEX_SITE_URL = originalSiteUrl;
+      }
+      if (originalSecret === undefined) {
+        delete process.env.CONVEX_SERVER_SHARED_SECRET;
+      } else {
+        process.env.CONVEX_SERVER_SHARED_SECRET = originalSecret;
+      }
+      if (originalUserIdSigningSecret === undefined) {
+        delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET;
+      } else {
+        process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET = originalUserIdSigningSecret;
+      }
+      if (originalUserIdSignatureMode === undefined) {
+        delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE;
+      } else {
+        process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE = originalUserIdSignatureMode;
+      }
+      vi.unstubAllGlobals();
+    }
+  });
 });

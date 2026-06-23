@@ -12,6 +12,16 @@ const TRUSTED = [
 
 const INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_HEADER = "x-convex-user-id-signature";
 const INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_PREFIX = "internal-entitlements:";
+const INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE_ENV =
+  "CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE";
+
+function isInternalEntitlementsUserIdSignatureSoftMode(): boolean {
+  return (
+    (process.env[INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE_ENV] ?? "")
+      .trim()
+      .toLowerCase() === "soft"
+  );
+}
 
 function matchOrigin(origin: string, pattern: string): boolean {
   if (pattern.startsWith("*.")) {
@@ -153,8 +163,14 @@ http.route({
 
     const providedUserIdSignature = request.headers.get(INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_HEADER) ?? "";
     const userIdSigningSecret = process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET ?? "";
+    if (!userIdSigningSecret && !isInternalEntitlementsUserIdSignatureSoftMode()) {
+      return new Response(JSON.stringify({ error: "UNAUTHORIZED" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     if (
-      !userIdSigningSecret ||
+      userIdSigningSecret &&
       !(await verifyInternalEntitlementsUserIdSignature(body.userId, providedUserIdSignature, userIdSigningSecret))
     ) {
       return new Response(JSON.stringify({ error: "UNAUTHORIZED" }), {

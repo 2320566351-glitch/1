@@ -38,12 +38,15 @@ async function validHeaders(userId = USER_A): Promise<Record<string, string>> {
 describe("/api/internal-entitlements HTTP action", () => {
   let originalSecret: string | undefined;
   let originalUserIdSigningSecret: string | undefined;
+  let originalUserIdSignatureMode: string | undefined;
 
   beforeEach(() => {
     originalSecret = process.env.CONVEX_SERVER_SHARED_SECRET;
     originalUserIdSigningSecret = process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET;
+    originalUserIdSignatureMode = process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE;
     process.env.CONVEX_SERVER_SHARED_SECRET = CONVEX_SECRET;
     process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET = USER_ID_SIGNING_SECRET;
+    delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE;
   });
 
   afterEach(() => {
@@ -56,6 +59,11 @@ describe("/api/internal-entitlements HTTP action", () => {
       delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET;
     } else {
       process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET = originalUserIdSigningSecret;
+    }
+    if (originalUserIdSignatureMode === undefined) {
+      delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE;
+    } else {
+      process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE = originalUserIdSignatureMode;
     }
   });
 
@@ -224,6 +232,42 @@ describe("/api/internal-entitlements HTTP action", () => {
     const res = await t.fetch("/api/internal-entitlements", {
       method: "POST",
       headers: await validHeaders(USER_A),
+      body: JSON.stringify({ userId: USER_A }),
+    });
+
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe("UNAUTHORIZED");
+  });
+
+  test("soft userId signature mode allows shared-secret-only rollout when signing secret is missing", async () => {
+    delete process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET;
+    process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE = "soft";
+    const t = convexTest(schema, modules);
+    const res = await t.fetch("/api/internal-entitlements", {
+      method: "POST",
+      headers: {
+        "x-convex-shared-secret": CONVEX_SECRET,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ userId: USER_A }),
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { planKey: string };
+    expect(body.planKey).toBe("free");
+  });
+
+  test("soft userId signature mode still rejects invalid signatures once signing secret is set", async () => {
+    process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE = "soft";
+    const t = convexTest(schema, modules);
+    const res = await t.fetch("/api/internal-entitlements", {
+      method: "POST",
+      headers: {
+        "x-convex-shared-secret": CONVEX_SECRET,
+        [USER_ID_SIGNATURE_HEADER]: "not-a-valid-signature",
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ userId: USER_A }),
     });
 

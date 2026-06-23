@@ -70,6 +70,8 @@ Before creating a session, `getCheckoutBlockingSubscription` checks for active/o
 - **Reactive watch**: `src/services/billing.ts:initSubscriptionWatch()` subscribes to `getSubscriptionForUser` over WebSocket. Updates fire within seconds of webhook processing.
 - **Panel gating**: `src/services/entitlements.ts` exposes `isEntitled()`, `hasTier()`; `panel-layout.ts` reloads on free→pro transition so locked panels unlock without manual refresh.
 - **Cache invalidation**: entitlement changes delete the Redis cache entry via Upstash REST API before the reload.
+- **Internal fallback**: the Vercel gateway falls back to `CONVEX_SITE_URL/api/internal-entitlements` on Redis miss. The request must carry `CONVEX_SERVER_SHARED_SECRET` plus an HMAC of the userId using `CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET`; both secrets must be identical in the Vercel and Convex environments.
+- **UserId-signature rollout**: signature enforcement defaults to strict. For zero-downtime deploys or rotations, temporarily set `CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE=soft` in both Vercel and Convex, deploy both layers, provision `CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET` in both places, then set the mode back to `strict` or remove it. Soft mode only bypasses the userId signature when the signing secret is missing; once the secret is configured, invalid signatures are still rejected.
 
 ## Billing management
 

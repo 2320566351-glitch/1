@@ -65,8 +65,18 @@ const ENDPOINT_ENTITLEMENTS: Record<string, number> = {
 const CONVEX_INTERNAL_ENTITLEMENTS_PATH = '/api/internal-entitlements';
 const CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_HEADER = 'x-convex-user-id-signature';
 const CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_PREFIX = 'internal-entitlements:';
+const CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE_ENV =
+  'CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE';
 let _didWarnMissingConvexSharedSecret = false;
 let _didWarnMissingConvexUserIdSigningSecret = false;
+
+function isConvexUserIdSignatureSoftMode(): boolean {
+  return (
+    (process.env[CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_MODE_ENV] ?? '')
+      .trim()
+      .toLowerCase() === 'soft'
+  );
+}
 
 function getConvexSharedSecret(): string {
   const secret = process.env.CONVEX_SERVER_SHARED_SECRET ?? '';
@@ -81,7 +91,11 @@ function getConvexUserIdSigningSecret(): string {
   const secret = process.env.CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET ?? '';
   if (!secret && !_didWarnMissingConvexUserIdSigningSecret) {
     _didWarnMissingConvexUserIdSigningSecret = true;
-    console.warn('[entitlement-check] CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET not set; Convex fallback disabled');
+    console.warn(
+      isConvexUserIdSignatureSoftMode()
+        ? '[entitlement-check] CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET not set; using temporary soft-mode Convex fallback'
+        : '[entitlement-check] CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNING_SECRET not set; Convex fallback disabled',
+    );
   }
   return secret;
 }
@@ -189,18 +203,23 @@ async function _getEntitlementsImpl(userId: string): Promise<CachedEntitlements 
     const convexSiteUrl = process.env.CONVEX_SITE_URL;
     const convexSharedSecret = getConvexSharedSecret();
     const convexUserIdSigningSecret = getConvexUserIdSigningSecret();
-    if (!convexSiteUrl || !convexSharedSecret || !convexUserIdSigningSecret) return null;
+    if (!convexSiteUrl || !convexSharedSecret) return null;
+    if (!convexUserIdSigningSecret && !isConvexUserIdSignatureSoftMode()) return null;
 
-    const userIdSignature = await signInternalEntitlementsUserId(userId, convexUserIdSigningSecret);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'User-Agent': 'worldmonitor-gateway/1.0',
+      'x-convex-shared-secret': convexSharedSecret,
+    };
+
+    if (convexUserIdSigningSecret) {
+      headers[CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_HEADER] =
+        await signInternalEntitlementsUserId(userId, convexUserIdSigningSecret);
+    }
 
     const response = await fetch(`${convexSiteUrl}${CONVEX_INTERNAL_ENTITLEMENTS_PATH}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'worldmonitor-gateway/1.0',
-        'x-convex-shared-secret': convexSharedSecret,
-        [CONVEX_INTERNAL_ENTITLEMENTS_USER_ID_SIGNATURE_HEADER]: userIdSignature,
-      },
+      headers,
       body: JSON.stringify({ userId }),
     });
     if (!response.ok) return null;
